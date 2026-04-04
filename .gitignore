@@ -1,0 +1,12 @@
+.env
+.env.local
+
+# Air / build output
+tmp/
+
+# Docker MySQL volume (local data)
+mysql_data/
+
+# Cursor IDE — reglas/prefs locales (no compartir con el repo)
+.cursor/
+
