@@ -2,9 +2,7 @@ package product
 
 import (
 	"context"
-	"time"
 
-	"github.com/google/uuid"
 	domainProduct "github.com/tomygp97/invexa/internal/domain/product"
 )
 
@@ -22,39 +20,40 @@ func (s *Service) GetProducts(ctx context.Context) ([]domainProduct.Product, err
 
 func (s *Service) GetProductByID(ctx context.Context, id string) (*domainProduct.Product, error) {
 	if id == "" {
-		return nil, ErrInvalidID
+		return nil, domainProduct.ErrInvalidID
 	}
 	return s.productRepo.GetProductByID(ctx, id)
 }
 
-func (s *Service) CreateProduct(ctx context.Context, p *domainProduct.Product) error {
-	if p.Price < 0 {
-		return ErrInvalidPrice
+func (s *Service) CreateProduct(ctx context.Context, name, description string, price float64) (*domainProduct.Product, error) {
+	p, err := domainProduct.NewProduct(name, description, price)
+	if err != nil {
+		return nil, err
 	}
-	if p.Name == "" {
-		return ErrNameRequired
-	}
-	if p.Description == "" {
-		return ErrDescriptionRequired
-	}
-	p.ID = uuid.New().String()
-	p.CreatedAt = time.Now().UTC()
-	return s.productRepo.CreateProduct(ctx, p)
+
+	return p, s.productRepo.CreateProduct(ctx, p)
 }
 
-func (s *Service) UpdateProduct(ctx context.Context, p *domainProduct.Product) error {
-	if p.Price < 0 {
-		return ErrInvalidPrice
+func (s *Service) UpdateProduct(ctx context.Context, id string, name, description string, price float64) (*domainProduct.Product, error) {
+	if id == "" {
+		return nil, domainProduct.ErrInvalidID
 	}
-	if p.Name == "" {
-		return ErrNameRequired
+
+	p, err := s.productRepo.GetProductByID(ctx, id)
+	if err != nil {
+		return nil, err
 	}
-	if p.Description == "" {
-		return ErrDescriptionRequired
+
+	if err := p.Update(name, description, price); err != nil {
+		return nil, err
 	}
-	return s.productRepo.UpdateProduct(ctx, p)
+
+	return p, s.productRepo.UpdateProduct(ctx, p)
 }
 
 func (s *Service) DeleteProduct(ctx context.Context, id string) (deleted bool, err error) {
+	if id == "" {
+		return false, domainProduct.ErrInvalidID
+	}
 	return s.productRepo.DeleteProduct(ctx, id)
 }

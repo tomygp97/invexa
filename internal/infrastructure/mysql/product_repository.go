@@ -6,7 +6,6 @@ import (
 	"errors"
 
 	"github.com/jmoiron/sqlx"
-	appProduct "github.com/tomygp97/invexa/internal/application/product"
 	domainProduct "github.com/tomygp97/invexa/internal/domain/product"
 )
 
@@ -35,7 +34,7 @@ func (r *ProductRepository) GetProductByID(ctx context.Context, id string) (*dom
 	var product domainProduct.Product
 	err := r.db.GetContext(ctx, &product, q, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, appProduct.ErrNotFound
+		return nil, domainProduct.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
@@ -67,7 +66,7 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, p *domainProduct.
 	}
 
 	if rowsAffected == 0 {
-		return appProduct.ErrNotFound
+		return domainProduct.ErrNotFound
 	}
 	return nil
 }
@@ -84,7 +83,7 @@ func (r *ProductRepository) DeleteProduct(ctx context.Context, id string) (delet
 		return false, err
 	}
 	if rowsAffected == 0 {
-		return false, appProduct.ErrNotFound
+		return false, domainProduct.ErrNotFound
 	}
 	return true, nil
 }

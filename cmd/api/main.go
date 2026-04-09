@@ -11,9 +11,13 @@ import (
 
 	"github.com/joho/godotenv"
 	appProduct "github.com/tomygp97/invexa/internal/application/product"
+	appUser "github.com/tomygp97/invexa/internal/application/user"
 	httpProduct "github.com/tomygp97/invexa/internal/http/product"
+	httpUser "github.com/tomygp97/invexa/internal/http/user"
+	"github.com/tomygp97/invexa/internal/infrastructure/crypto"
 	"github.com/tomygp97/invexa/internal/infrastructure/mysql"
 	"github.com/tomygp97/invexa/internal/server"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
@@ -27,11 +31,17 @@ func main() {
 	defer db.Close()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
 	productRepo := mysql.NewProductRepository(db)
 	productService := appProduct.NewService(productRepo)
 	productHandler := httpProduct.NewHandler(productService)
 
-	handlers := &server.HTTPHandler{Product: productHandler}
+	userRepo := mysql.NewUserRepository(db)
+	hasher := crypto.NewBcryptPasswordHasher(bcrypt.DefaultCost)
+	userService := appUser.NewService(userRepo, hasher)
+	userHandler := httpUser.NewHandler(userService)
+
+	handlers := &server.HTTPHandler{Product: productHandler, User: userHandler}
 	router := server.NewRouter(handlers)
 
 	srv := server.New(":8080", logger, router)

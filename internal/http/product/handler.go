@@ -1,23 +1,30 @@
 package product
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	appProduct "github.com/tomygp97/invexa/internal/application/product"
-	product "github.com/tomygp97/invexa/internal/domain/product"
-	"github.com/tomygp97/invexa/internal/infrastructure/http/dto"
+	domainProduct "github.com/tomygp97/invexa/internal/domain/product"
 	"github.com/tomygp97/invexa/internal/infrastructure/http/respond"
 )
 
-type Handler struct {
-	svc *appProduct.Service
+type ProductService interface {
+	GetProducts(ctx context.Context) ([]domainProduct.Product, error)
+	GetProductByID(ctx context.Context, id string) (*domainProduct.Product, error)
+	CreateProduct(ctx context.Context, name, description string, price float64) (*domainProduct.Product, error)
+	UpdateProduct(ctx context.Context, id string, name, description string, price float64) (*domainProduct.Product, error)
+	DeleteProduct(ctx context.Context, id string) (deleted bool, err error)
 }
 
-func NewHandler(svc *appProduct.Service) *Handler {
+type Handler struct {
+	svc ProductService
+}
+
+func NewHandler(svc ProductService) *Handler {
 	return &Handler{svc: svc}
 }
 
@@ -27,14 +34,20 @@ func (h *Handler) GetProducts(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	respond.JSON(w, http.StatusOK, products)
+	response := make([]ProductResponse, 0, len(products))
+	for _, p := range products {
+		response = append(response, toProductResponse(p))
+	}
+	if err := respond.JSON(w, http.StatusOK, response); err != nil {
+		slog.Error("encode get products response", "err", err)
+	}
 }
 
 func (h *Handler) GetProductByID(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	product, err := h.svc.GetProductByID(r.Context(), id)
-	if errors.Is(err, appProduct.ErrNotFound) {
-		respond.Error(w, http.StatusNotFound, appProduct.ErrNotFound.Error())
+	if errors.Is(err, domainProduct.ErrNotFound) {
+		respond.Error(w, http.StatusNotFound, domainProduct.ErrNotFound.Error())
 		return
 	}
 	if err != nil {
@@ -42,46 +55,60 @@ func (h *Handler) GetProductByID(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
-	if err := respond.JSON(w, http.StatusOK, product); err != nil {
+	if err := respond.JSON(w, http.StatusOK, toProductResponse(*product)); err != nil {
 		slog.Error("encode get product by id response", "id", id, "err", err)
 	}
 }
 
 func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
-	var p product.Product
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+	var req ProductRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := h.svc.CreateProduct(r.Context(), &p); err != nil {
-		respond.Error(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	respond.JSON(w, http.StatusCreated, p)
-}
 
-func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	var p product.Product
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-		respond.Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	p.ID = id
-
-	if err := h.svc.UpdateProduct(r.Context(), &p); err != nil {
+	product, err := h.svc.CreateProduct(r.Context(), req.Name, req.Description, req.Price)
+	if err != nil {
 		switch {
-		case errors.Is(err, appProduct.ErrNotFound):
-			respond.Error(w, http.StatusNotFound, err.Error())
-		case errors.Is(err, appProduct.ErrInvalidPrice) || errors.Is(err, appProduct.ErrNameRequired) || errors.Is(err, appProduct.ErrDescriptionRequired):
+		case errors.Is(err, domainProduct.ErrInvalidPrice),
+			errors.Is(err, domainProduct.ErrNameRequired),
+			errors.Is(err, domainProduct.ErrDescriptionRequired):
 			respond.Error(w, http.StatusBadRequest, err.Error())
 		default:
-			slog.Error("update product", "id", id, "err", err)
+			slog.Error("create product", "err", err)
 			respond.Error(w, http.StatusInternalServerError, "internal server error")
 		}
 		return
 	}
-	if err := respond.JSON(w, http.StatusOK, p); err != nil {
+	if err := respond.JSON(w, http.StatusCreated, toProductResponse(*product)); err != nil {
+		slog.Error("encode create product response", "err", err)
+	}
+}
+
+func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req ProductRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		respond.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	product, err := h.svc.UpdateProduct(r.Context(), id, req.Name, req.Description, req.Price)
+	if err != nil {
+		switch {
+		case errors.Is(err, domainProduct.ErrInvalidPrice),
+			errors.Is(err, domainProduct.ErrNameRequired),
+			errors.Is(err, domainProduct.ErrDescriptionRequired):
+			respond.Error(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, domainProduct.ErrNotFound):
+			respond.Error(w, http.StatusNotFound, err.Error())
+		default:
+			slog.Error("update product", "id", id, "err", err)
+			respond.Error(w, http.StatusInternalServerError, "Internal server error")
+		}
+		return
+	}
+	if err := respond.JSON(w, http.StatusOK, toProductResponse(*product)); err != nil {
 		slog.Error("encode update product response", "id", id, "err", err)
 	}
 }
@@ -91,7 +118,7 @@ func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 	deleted, err := h.svc.DeleteProduct(r.Context(), id)
 	if err != nil {
 		switch {
-		case errors.Is(err, appProduct.ErrNotFound):
+		case errors.Is(err, domainProduct.ErrNotFound):
 			respond.Error(w, http.StatusNotFound, err.Error())
 		default:
 			slog.Error("delete product", "id", id, "err", err)
@@ -99,7 +126,7 @@ func (h *Handler) DeleteProduct(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := respond.JSON(w, http.StatusOK, dto.ProductDeletedResponse{
+	if err := respond.JSON(w, http.StatusOK, DeleteProductResponse{
 		ID:      id,
 		Deleted: deleted,
 	}); err != nil {
